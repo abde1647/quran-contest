@@ -2,7 +2,11 @@ const LOGO="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOYAAABpCAYAAAAujF+2AA
 const logoImg=new Image();logoImg.src=LOGO;
 const SECTIONS=["الرابعة ابتدائي","الخامسة ابتدائي","الأولى متوسط","الثانية متوسط","الثالثة متوسط","الرابعة متوسط","الأولى ثانوي","قسم القرآن"];
 const PLACE=["","الأول","الثاني","الثالث"];
-let students=[];          // {id, section, name, hifz, tilawa, order}
+let students=[];          // {id, section, name, hifz8, tajweed, mudawama, order}; hifz/tilawa (/10) = previous scheme, kept as is
+// scoring: الحفظ /8 + أحكام التجويد /8 + المداومة /4 = المجموع /20
+const CRITERIA=[{k:"hifz8",label:"الحفظ",max:8,id:"h8"},{k:"tajweed",label:"أحكام التجويد",max:8,id:"tj"},{k:"mudawama",label:"المداومة",max:4,id:"md"}];
+const hasOld=s=>isNum(s.hifz)||isNum(s.tilawa);
+const oldHint=s=>hasOld(s)&&total(s)===null?`<small class="old">النظام السابق: الحفظ ${isNum(s.hifz)?s.hifz:"—"}/10 · التلاوة ${isNum(s.tilawa)?s.tilawa:"—"}/10</small>`:"";
 let canWrite=true;
 let loaded=false;
 let view=(()=>{try{return localStorage.getItem("qc-view")||"dash"}catch(e){return "dash"}})();
@@ -11,7 +15,7 @@ const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&g
 const isNum=v=>typeof v==="number"&&isFinite(v);
 
 /* ---------- logic (mirrors the Excel formulas) ---------- */
-function total(s){return isNum(s.hifz)&&isNum(s.tilawa)?s.hifz+s.tilawa:null}
+function total(s){return CRITERIA.every(c=>isNum(s[c.k]))?Math.round(CRITERIA.reduce((a,c)=>a+s[c.k],0)*100)/100:null}
 function ranked(section){
   const list=students.filter(s=>s.section===section).sort((a,b)=>a.order-b.order);
   const scored=list.filter(s=>s.name&&total(s)!==null);
@@ -117,7 +121,7 @@ function dashHTML(){
       <td class="num">${s.avg==null?"–":s.avg.toFixed(1)}</td>
       <td>${s.top[0]?esc(s.top[0].name):'<span class="pend">—</span>'}</td></tr>`).join("")}</tbody>
   </table></div>
-  ${isViewer()?"":`<p class="note noprint">طريقة الاستخدام: افتح القسم، أدخل اسم التلميذ وعلامتي الحفظ والتلاوة. المجموع والترتيب والملاحظة والنتائج النهائية والإحصائيات تُحدّث تلقائياً.</p>`}
+  ${isViewer()?"":`<p class="note noprint">طريقة الاستخدام: افتح القسم، أدخل اسم التلميذ وعلامات الحفظ (/8) وأحكام التجويد (/8) والمداومة (/4). المجموع والترتيب والملاحظة والنتائج النهائية والإحصائيات تُحدّث تلقائياً.</p>`}
   </div>`;
 }
 
@@ -128,29 +132,27 @@ function sectionHTML(i){
   <div class="row-actions"><div><h2>${esc(sec)}</h2><p class="sub">${st.count} مشارك · ${st.scored} بعلامات كاملة · أعلى علامة ${st.max}/20</p></div><div class="actions noprint">${isViewer()?printBtn():""}<button class="btn ghost small" data-go="cards-${i}" type="button">📄 بطاقات التقييم</button></div></div>
   <div class="podium">${podium}</div>
   <div class="tbl"><table>
-    <thead><tr><th class="num">#</th><th>اسم التلميذ</th><th class="num">الحفظ /10</th><th class="num">التلاوة والتجويد /10</th><th class="num">المجموع /20</th><th class="num">الترتيب</th><th>ملاحظة</th><th></th></tr></thead>
+    <thead><tr><th class="num">#</th><th>اسم التلميذ</th>${CRITERIA.map(c=>`<th class="num">${c.label} /${c.max}</th>`).join("")}<th class="num">المجموع /20</th><th class="num">الترتيب</th><th>ملاحظة</th><th></th></tr></thead>
     <tbody>${rows.length?rows.map((r,n)=>`<tr data-id="${r.id}">
       <td class="num pend">${n+1}</td>
-      ${canWrite?`<td><input class="name" id="n-${r.id}" data-f="name" value="${esc(r.name)}" aria-label="اسم التلميذ"></td>
-      <td class="num"><input class="mark" id="h-${r.id}" data-f="hifz" type="number" min="0" max="10" step="0.25" inputmode="decimal" value="${isNum(r.hifz)?r.hifz:""}" aria-label="الحفظ"></td>
-      <td class="num"><input class="mark" id="t-${r.id}" data-f="tilawa" type="number" min="0" max="10" step="0.25" inputmode="decimal" value="${isNum(r.tilawa)?r.tilawa:""}" aria-label="التلاوة والتجويد"></td>`
-      :`<td><strong>${esc(r.name)}</strong></td><td class="num">${isNum(r.hifz)?r.hifz:'<span class="pend">—</span>'}</td><td class="num">${isNum(r.tilawa)?r.tilawa:'<span class="pend">—</span>'}</td>`}
+      ${canWrite?`<td><input class="name" id="n-${r.id}" data-f="name" value="${esc(r.name)}" aria-label="اسم التلميذ">${oldHint(r)}</td>
+      ${CRITERIA.map(c=>`<td class="num"><input class="mark" id="${c.id}-${r.id}" data-f="${c.k}" data-max="${c.max}" type="number" min="0" max="${c.max}" step="0.25" inputmode="decimal" value="${isNum(r[c.k])?r[c.k]:""}" aria-label="${c.label} من ${c.max}"></td>`).join("")}`
+      :`<td><strong>${esc(r.name)}</strong>${oldHint(r)}</td>${CRITERIA.map(c=>`<td class="num">${isNum(r[c.k])?r[c.k]:'<span class="pend">—</span>'}</td>`).join("")}`}
       <td class="num"><strong>${r.total??'<span class="pend">—</span>'}</strong></td>
       <td class="num">${r.rank??'<span class="pend">—</span>'}</td>
       <td>${r.rank?`<span class="pill p${r.rank<=3?r.rank:0}">${noteFor(r.rank)}</span>`:'<span class="pend">بانتظار العلامات</span>'}</td>
       <td><div class="rowbtns"><button class="btn ghost small cardbtn" data-card="${r.id}" type="button" title="بطاقة التقييم والملاحظة" aria-label="بطاقة تقييم ${esc(r.name)}">📄${r.note?'<i class="dot" aria-hidden="true"></i>':""}</button>${isAdmin()?`<button class="del" data-del="${r.id}" title="حذف التلميذ" aria-label="حذف">✕</button>`:""}</div></td>
-    </tr>`).join(""):`<tr><td colspan="8" class="empty">لا يوجد تلاميذ في هذا القسم بعد.${canWrite?" أضف أول تلميذ من النموذج أدناه.":""}</td></tr>`}</tbody>
+    </tr>`).join(""):`<tr><td colspan="9" class="empty">لا يوجد تلاميذ في هذا القسم بعد.${canWrite?" أضف أول تلميذ من النموذج أدناه.":""}</td></tr>`}</tbody>
   </table></div>
   ${canWrite?`<form class="add" id="addForm">
     <label class="grow">اسم التلميذ<input id="addName" required autocomplete="off" placeholder="الاسم واللقب"></label>
-    <label>الحفظ /10<input id="addH" type="number" min="0" max="10" step="0.25" inputmode="decimal"></label>
-    <label>التلاوة /10<input id="addT" type="number" min="0" max="10" step="0.25" inputmode="decimal"></label>
+    ${CRITERIA.map(c=>`<label>${c.label} /${c.max}<input id="add-${c.id}" type="number" min="0" max="${c.max}" step="0.25" inputmode="decimal"></label>`).join("")}
     <button class="btn" type="submit">إضافة تلميذ</button>
   </form>`:""}
   </div>`;
 }
 
-function parseMark(v){if(v===""||v==null)return null;const n=Number(v);return isFinite(n)&&n>=0&&n<=10?n:undefined}
+function parseMark(v,max){if(v===""||v==null)return null;const n=Number(v);return isFinite(n)&&n>=0&&n<=max?n:undefined}
 
 function bindSection(i){
   const el=$("#view");
@@ -159,7 +161,7 @@ function bindSection(i){
       const id=inp.closest("tr").dataset.id,f=inp.dataset.f;
       let val;
       if(f==="name"){val=inp.value.trim(); if(!val){inp.value=students.find(s=>s.id===id)?.name||"";return}}
-      else{val=parseMark(inp.value); if(val===undefined){inp.classList.add("bad");setStatus("العلامة يجب أن تكون بين 0 و 10",true);return} inp.classList.remove("bad")}
+      else{const max=+inp.dataset.max;val=parseMark(inp.value,max); if(val===undefined){inp.classList.add("bad");setStatus(`العلامة يجب أن تكون بين 0 و ${max}`,true);return} inp.classList.remove("bad")}
       saveField(id,{[f]:val});
     });
   });
@@ -171,9 +173,9 @@ function bindSection(i){
   if(f) f.onsubmit=e=>{
     e.preventDefault();
     const name=$("#addName").value.trim(); if(!name) return;
-    const h=parseMark($("#addH").value), t=parseMark($("#addT").value);
-    if(h===undefined||t===undefined){setStatus("العلامة يجب أن تكون بين 0 و 10",true);return}
-    addStudent({section:SECTIONS[i],name,hifz:h,tilawa:t,order:Date.now()});
+    const marks={};
+    for(const c of CRITERIA){const v=parseMark($("#add-"+c.id).value,c.max); if(v===undefined){setStatus(`${c.label}: العلامة يجب أن تكون بين 0 و ${c.max}`,true);return} marks[c.k]=v}
+    addStudent({section:SECTIONS[i],name,...marks,order:Date.now()});
     f.reset(); $("#addName").focus();
   };
 }
@@ -184,7 +186,7 @@ function resultsHTML(){
   <div class="actions noprint">${printBtn()}<button class="btn ghost small" id="export" ${dl?"":"hidden"}>تنزيل النتائج (CSV)</button></div></div>
   <div class="honour">${SECTIONS.map((sec,i)=>{const st=stats(sec);return `<div class="card">
     <h3>${esc(sec)}</h3>
-    <ol>${[1,2,3].map(k=>{const r=st.top[k-1];return `<li><span class="pill p${k}">${PLACE[k]}</span><span class="n">${r?esc(r.name):'<span class="pend">—</span>'}</span><span class="s">${r?`${r.hifz} + ${r.tilawa} = <strong>${r.total}</strong>`:""}</span></li>`}).join("")}</ol>
+    <ol>${[1,2,3].map(k=>{const r=st.top[k-1];return `<li><span class="pill p${k}">${PLACE[k]}</span><span class="n">${r?esc(r.name):'<span class="pend">—</span>'}</span><span class="s">${r?`${CRITERIA.map(c=>r[c.k]).join(" + ")} = <strong>${r.total}</strong>`:""}</span></li>`}).join("")}</ol>
     <div class="actions"><button class="btn ghost" data-go="s${i}" style="padding:4px 12px;font-size:.85rem">فتح القسم</button><button class="btn ghost" data-cert="${i}" style="padding:4px 12px;font-size:.85rem">الشهادات</button></div>
   </div>`}).join("")}</div></div>`;
 }
@@ -222,8 +224,8 @@ function certsHTML(){
       <div class="row-actions"><h3>معاينة الشهادة</h3>
         <div class="actions" ${dl?"":"hidden"}>
           <button class="btn" id="dlOne" ${certSel?"":"disabled"}>تنزيل هذه الشهادة (PNG)</button>
-          <button class="btn ghost" id="dlSec" ${list.length?"":"disabled"}>شهادات القائمة (PDF)</button>
-          <button class="btn ghost" id="dlAll">كل الفائزين في الأقسام (PDF)</button>
+          <button class="btn ghost" id="dlSec" ${list.length?"":"disabled"}>شهادات القائمة (PDF · A5)</button>
+          <button class="btn ghost" id="dlAll">كل الفائزين في الأقسام (PDF · A5)</button>
         </div></div>
       ${certSel?`<canvas id="certCanvas" width="1754" height="1240" aria-label="معاينة الشهادة"></canvas>`:`<div class="empty">اختر تلميذاً لمعاينة شهادته.</div>`}
       ${dl?"":`<p class="note">التنزيل غير متاح في هذا العرض. افتح الصفحة على claude.ai لتنزيل الشهادات.</p>`}
@@ -280,13 +282,13 @@ function drawCert(ctx,r,sec){
   const dv=lg?445:425;
   ctx.fillStyle=green;ctx.font=`700 ${lg?112:128}px "Amiri", serif`;ctx.fillText(winner?"شهادة تقدير":"شهادة مشاركة",cx,lg?400:380);
   ctx.strokeStyle=gold;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(cx-260,dv);ctx.lineTo(cx-40,dv);ctx.moveTo(cx+40,dv);ctx.lineTo(cx+260,dv);ctx.stroke();star(ctx,cx,dv,26,gold);
-  ctx.fillStyle=ink;ctx.font='400 40px "IBM Plex Sans Arabic", sans-serif';ctx.fillText("يسرّنا أن نمنح هذه الشهادة للتلميذ",cx,515);
-  ctx.fillStyle=winner?MEDAL[r.rank]:green;fitText(ctx,r.name,cx,640,1350,'700 {s}px "Amiri", serif',100);
+  ctx.fillStyle=ink;ctx.font='400 38px "IBM Plex Sans Arabic", sans-serif';ctx.fillText("يسرّنا أن نمنح هذه الشهادة للتلميذ",cx,505);
+  ctx.fillStyle=winner?MEDAL[r.rank]:green;fitText(ctx,r.name,cx,610,1350,'700 {s}px "Amiri", serif',92);
   ctx.fillStyle=ink;
-  fitText(ctx,winner?`تقديراً لحصوله على المرتبة ${PLACE_F[r.rank]} في مسابقة القرآن الكريم السنوية – ${sec}`:`تقديراً لمشاركته المتميزة في مسابقة القرآن الكريم السنوية – ${sec}`,cx,745,1450,'400 {s}px "IBM Plex Sans Arabic", sans-serif',42);
-  if(r.total!=null){ctx.fillStyle=muted;ctx.font='400 32px "IBM Plex Sans Arabic", sans-serif';ctx.fillText(`بمجموع ${r.total} من 20  ·  الحفظ ${r.hifz}/10  ·  التلاوة والتجويد ${r.tilawa}/10`,cx,810)}
-  ctx.fillStyle=gold;ctx.font='400 44px "Amiri", serif';ctx.fillText("«خيرُكم من تعلَّم القرآنَ وعلَّمه»",cx,885);
-  ctx.fillStyle=muted;ctx.font='400 26px "IBM Plex Sans Arabic", sans-serif';ctx.fillText("حديث شريف",cx,925);
+  fitText(ctx,winner?`تقديراً لحصوله على المرتبة ${PLACE_F[r.rank]} في مسابقة القرآن الكريم السنوية – ${sec}`:`تقديراً لمشاركته المتميزة في مسابقة القرآن الكريم السنوية – ${sec}`,cx,690,1450,'400 {s}px "IBM Plex Sans Arabic", sans-serif',40);
+  drawMarksTable(ctx,r,cx,725,{green,gold,ink,muted});
+  ctx.fillStyle=gold;ctx.font='400 40px "Amiri", serif';ctx.fillText("«خيرُكم من تعلَّم القرآنَ وعلَّمه»",cx,905);
+  ctx.fillStyle=muted;ctx.font='400 24px "IBM Plex Sans Arabic", sans-serif';ctx.fillText("حديث شريف",cx,940);
   // seal
   if(winner){const sy=1065,c=MEDAL[r.rank];
     ctx.fillStyle=c;for(let i=0;i<24;i++){ctx.save();ctx.translate(cx,sy);ctx.rotate(i*Math.PI/12);ctx.beginPath();ctx.moveTo(-14,-78);ctx.lineTo(0,-96);ctx.lineTo(14,-78);ctx.fill();ctx.restore()}
@@ -302,6 +304,28 @@ function drawCert(ctx,r,sec){
   ctx.fillText(cs.date||todayAr(),360,1080);
 }
 
+// marks table on the certificate: one column per criterion, then the total; nothing is guessed
+function drawMarksTable(ctx,r,cx,top,col){
+  const cols=[...CRITERIA.map(c=>({label:c.label,v:r[c.k],max:c.max})),{label:"المجموع",v:r.total,max:20,total:true}];
+  const cw=250,hh=52,vh=72,w=cw*cols.length,x0=cx+w/2; // right edge first (RTL)
+  ctx.save();
+  ctx.fillStyle="rgba(15,92,77,.07)";ctx.fillRect(cx-w/2,top,w,hh);
+  ctx.fillStyle="rgba(184,137,42,.12)";ctx.fillRect(cx-w/2,top,cw,hh+vh); // total column (leftmost)
+  ctx.strokeStyle=col.green;ctx.lineWidth=2;ctx.strokeRect(cx-w/2,top,w,hh+vh);
+  ctx.lineWidth=1;ctx.strokeStyle="rgba(15,92,77,.35)";
+  ctx.beginPath();ctx.moveTo(cx-w/2,top+hh);ctx.lineTo(cx+w/2,top+hh);
+  for(let i=1;i<cols.length;i++){ctx.moveTo(x0-i*cw,top);ctx.lineTo(x0-i*cw,top+hh+vh)}ctx.stroke();
+  cols.forEach((c,i)=>{
+    const x=x0-i*cw-cw/2;
+    ctx.fillStyle=col.green;ctx.font='600 28px "IBM Plex Sans Arabic", sans-serif';ctx.fillText(c.label,x,top+35);
+    if(isNum(c.v)){
+      ctx.fillStyle=c.total?col.green:col.ink;ctx.font=`700 ${c.total?44:40}px "IBM Plex Sans Arabic", sans-serif`;
+      ctx.save();ctx.direction="ltr";ctx.fillText(`${c.v} / ${c.max}`,x,top+hh+50);ctx.restore();
+    }else{ctx.fillStyle=col.muted;ctx.font='400 26px "IBM Plex Sans Arabic", sans-serif';ctx.fillText(c.total?"غير مكتمل":"غير مسجلة",x,top+hh+46)}
+  });
+  ctx.restore();
+}
+
 async function renderToCanvas(r,sec){await ensureFonts();const c=document.createElement("canvas");c.width=1754;c.height=1240;drawCert(c.getContext("2d"),r,sec);return c}
 async function downloadOne(){
   const r=certList().find(x=>x.id===certSel); if(!r||!dl) return;
@@ -313,8 +337,9 @@ async function downloadPDF(items,filename){
   if(!dl||!items.length){setStatus("لا توجد شهادات للتنزيل",true);return}
   if(!window.jspdf){setStatus("تعذر تحميل مكتبة PDF، جرّب تنزيل الشهادات كصور",true);return}
   setStatus(`جارٍ تجهيز ${items.length} شهادة…`);
-  const pdf=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a4"});
-  for(let i=0;i<items.length;i++){const c=await renderToCanvas(...items[i]);if(i)pdf.addPage();pdf.addImage(c.toDataURL("image/jpeg",.92),"JPEG",0,0,297,210)}
+  // A5 landscape (half an A4 sheet): 210 × 148 mm, same proportions as the drawing
+  const pdf=new window.jspdf.jsPDF({orientation:"landscape",unit:"mm",format:"a5"});
+  for(let i=0;i<items.length;i++){const c=await renderToCanvas(...items[i]);if(i)pdf.addPage("a5","landscape");pdf.addImage(c.toDataURL("image/jpeg",.92),"JPEG",0,0,210,148)}
   try{await dl.save({filename,data:pdf.output("blob")});setStatus("تم تنزيل ملف الشهادات")}catch(e){setStatus(e.code==="declined"?"أُلغي التنزيل":"تعذر التنزيل",e.code!=="declined")}
 }
 let settingsDoc=null;
@@ -328,8 +353,8 @@ async function saveSettings(patch){
 /* ---------- export ---------- */
 let dl=null;
 async function exportCSV(){
-  const lines=[["القسم","اسم التلميذ","الحفظ /10","التلاوة والتجويد /10","المجموع /20","الترتيب","ملاحظة"]];
-  SECTIONS.forEach(sec=>ranked(sec).sort((a,b)=>(a.rank??999)-(b.rank??999)).forEach(r=>lines.push([sec,r.name,r.hifz??"",r.tilawa??"",r.total??"",r.rank??"",noteFor(r.rank)])));
+  const lines=[["القسم","اسم التلميذ",...CRITERIA.map(c=>`${c.label} /${c.max}`),"المجموع /20","الترتيب","ملاحظة"]];
+  SECTIONS.forEach(sec=>ranked(sec).sort((a,b)=>(a.rank??999)-(b.rank??999)).forEach(r=>lines.push([sec,r.name,...CRITERIA.map(c=>r[c.k]??""),r.total??"",r.rank??"",noteFor(r.rank)])));
   const csv="﻿"+lines.map(l=>l.map(c=>`"${String(c).replace(/"/g,'""')}"`).join(",")).join("\r\n");
   try{await dl.save({filename:"نتائج-مسابقة-القرآن.csv",data:new Blob([csv],{type:"text/csv"})});setStatus("تم تنزيل الملف")}
   catch(e){setStatus("لم يتم التنزيل",true)}

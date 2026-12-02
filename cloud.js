@@ -332,8 +332,9 @@ async function saveField(id, patch) {
 }
 async function addStudent(d) {
   const b = fs.batch(), ref = fs.collection("students").doc();
-  b.set(ref, { section: d.section, name: d.name, hifz: d.hifz, tilawa: d.tilawa, order: d.order, ...stamp() });
-  b.set(fs.collection("activity").doc(), logEntry(d.section, "add", d.name, [{ field: "hifz", from: null, to: d.hifz }, { field: "tilawa", from: null, to: d.tilawa }]));
+  const marks = Object.fromEntries(CRITERIA.map(c => [c.k, d[c.k] ?? null]));
+  b.set(ref, { section: d.section, name: d.name, ...marks, order: d.order, ...stamp() });
+  b.set(fs.collection("activity").doc(), logEntry(d.section, "add", d.name, CRITERIA.map(c => ({ field: c.k, from: null, to: marks[c.k] }))));
   await commit(b, "تمت الإضافة ✓");
 }
 async function removeStudent(id) {
@@ -361,7 +362,7 @@ function progressHTML() {
 }
 
 /* ---------- admin: activity log ---------- */
-const FIELD = { hifz: "الحفظ", tilawa: "التلاوة", name: "الاسم", note: "الملاحظة" };
+const FIELD = { hifz8: "الحفظ", tajweed: "أحكام التجويد", mudawama: "المداومة", hifz: "الحفظ (النظام السابق)", tilawa: "التلاوة (النظام السابق)", name: "الاسم", note: "الملاحظة" };
 function describe(a) {
   if (a.action === "add") return `أضاف التلميذ <strong>${esc(a.student)}</strong>`;
   if (a.action === "delete") return `حذف التلميذ <strong>${esc(a.student)}</strong>`;
@@ -641,7 +642,7 @@ function dataPanelHTML() {
   const empty = !students.length;
   return `<div class="panel" style="${empty ? "border-color:var(--accent);background:var(--accent-soft)" : ""}">
   <h3>${empty ? "ابدأ هنا: أدخل قائمة التلاميذ" : "البيانات والنسخ الاحتياطي"}</h3>
-  <p class="note">${empty ? "استورد ملف الإكسل (ورقة لكل قسم: الاسم، الحفظ، التلاوة ابتداءً من السطر 5) أو نسخة احتياطية سابقة. تُحفظ البيانات في قاعدة البيانات المركزية وتظهر فوراً لكل أستاذ في قسمه." : "كل البيانات محفوظة في قاعدة البيانات المركزية. النسخة الاحتياطية ملف إضافي للأمان."}</p>
+  <p class="note">${empty ? "استورد ملف الإكسل (ورقة لكل قسم ابتداءً من السطر 5: الاسم، الحفظ /8، أحكام التجويد /8، المداومة /4) أو نسخة احتياطية سابقة. تُحفظ البيانات في قاعدة البيانات المركزية وتظهر فوراً لكل أستاذ في قسمه." : "كل البيانات محفوظة في قاعدة البيانات المركزية. النسخة الاحتياطية ملف إضافي للأمان."}</p>
   ${pending ? `<p class="banner">${pending.label}</p>` : ""}
   <div class="actions">
     ${pending ? `<button class="btn" id="dpConfirm">تأكيد ${students.length ? "(يستبدل جميع التلاميذ الحاليين)" : ""}</button><button class="btn ghost" id="dpCancel">إلغاء</button>` :
@@ -666,23 +667,26 @@ function bindData(el) {
   if (q("#dpExcel")) q("#dpExcel").onclick = () => { fileWant = "excel"; fi.accept = ".xlsx,.xls"; fi.click(); };
   if (q("#bkImport")) q("#bkImport").onclick = () => { fileWant = "backup"; fi.accept = ".json,application/json"; fi.click(); };
   if (q("#bkExport")) q("#bkExport").onclick = async () => {
-    const clean = students.map(s => ({ id: s.id, section: s.section, name: s.name, hifz: s.hifz ?? null, tilawa: s.tilawa ?? null, note: s.note || "", order: s.order, updatedByName: s.updatedByName || "", updatedAt: toDate(s.updatedAt)?.toISOString() || null }));
+    const clean = students.map(s => ({ id: s.id, section: s.section, name: s.name, hifz8: s.hifz8 ?? null, tajweed: s.tajweed ?? null, mudawama: s.mudawama ?? null, hifz: s.hifz ?? null, tilawa: s.tilawa ?? null, note: s.note || "", order: s.order, updatedByName: s.updatedByName || "", updatedAt: toDate(s.updatedAt)?.toISOString() || null }));
     const blob = new Blob([JSON.stringify({ app: "quran-contest", version: 2, savedAt: new Date().toISOString(), students: clean, cert: certSettings }, null, 1)], { type: "application/json" });
     try { await appSave({ filename: `نسخة-مسابقة-القرآن-${new Date().toISOString().slice(0, 10)}.json`, data: blob }); setStatus("تم حفظ النسخة الاحتياطية"); } catch (e) { setStatus("لم يتم الحفظ", true); }
   };
   if (q("#dpConfirm")) q("#dpConfirm").onclick = () => importStudents(pending);
   if (q("#dpCancel")) q("#dpCancel").onclick = () => { pending = null; render(); };
 }
-const num = v => { const n = typeof v === "number" ? v : parseFloat(v); return isFinite(n) && n >= 0 && n <= 10 ? n : null; };
+const num = (v, max = 10) => { const n = typeof v === "number" ? v : parseFloat(v); return isFinite(n) && n >= 0 && n <= max ? n : null; };
 function readExcel(buf) {
   if (!window.XLSX) throw new Error("قارئ ملفات Excel لم يُحمَّل");
   const wb = XLSX.read(buf, { type: "array" }), out = []; let o = 1; const found = [];
   for (const sec of SECTIONS) {
     const ws = wb.Sheets[sec]; if (!ws) continue; found.push(sec);
+    const head = (XLSX.utils.sheet_to_json(ws, { header: 1, range: 3, defval: "" })[0] || []).join(" ");
+    const isNew = /المداومة|\/\s*8|8\s*\//.test(head);
     for (const r of XLSX.utils.sheet_to_json(ws, { header: 1, range: 4, blankrows: false, defval: null })) {
       const name = r[0] == null ? "" : String(r[0]).trim();
       if (!name || /^[🥇🥈🥉]/u.test(name)) continue;
-      out.push({ section: sec, name: name.slice(0, 80), hifz: num(r[1]), tilawa: num(r[2]), order: o++ });
+      out.push(isNew ? { section: sec, name: name.slice(0, 80), hifz8: num(r[1], 8), tajweed: num(r[2], 8), mudawama: num(r[3], 4), order: o++ }
+                     : { section: sec, name: name.slice(0, 80), hifz: num(r[1]), tilawa: num(r[2]), order: o++ });
     }
   }
   if (!found.length) throw new Error("لم أجد في الملف أوراقاً بأسماء الأقسام (مثل: الرابعة ابتدائي)");
@@ -693,7 +697,7 @@ function readBackup(text) {
   let o; try { o = JSON.parse(text); } catch (e) { o = null; }
   if (!o || o.app !== "quran-contest" || !Array.isArray(o.students)) throw new Error("هذا الملف ليس نسخة احتياطية من التطبيق");
   const st = o.students.filter(s => s && typeof s.name === "string" && s.name.trim() && SECTIONS.includes(s.section))
-    .map((s, i) => ({ section: s.section, name: s.name.trim().slice(0, 80), hifz: num(s.hifz), tilawa: num(s.tilawa), ...(typeof s.note === "string" && s.note ? { note: s.note.slice(0, 400) } : {}), order: typeof s.order === "number" ? s.order : i + 1 }));
+    .map((s, i) => ({ section: s.section, name: s.name.trim().slice(0, 80), hifz8: num(s.hifz8, 8), tajweed: num(s.tajweed, 8), mudawama: num(s.mudawama, 4), hifz: num(s.hifz), tilawa: num(s.tilawa), ...(typeof s.note === "string" && s.note ? { note: s.note.slice(0, 400) } : {}), order: typeof s.order === "number" ? s.order : i + 1 }));
   pending = { what: "نسخة احتياطية", students: st, cert: o.cert && typeof o.cert === "object" ? o.cert : null, label: `نسخة احتياطية فيها ${st.length} تلميذ. اضغط «تأكيد» لحفظها في قاعدة البيانات.` };
   render();
 }

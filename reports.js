@@ -15,7 +15,7 @@ const fmt = n => (n == null ? "—" : Number.isInteger(n) ? String(n) : n.toFixe
 /* ---------- top students across all sections ---------- */
 function topHTML() {
   const scored = allRanked().filter(r => r.total !== null)
-    .sort((a, b) => b.total - a.total || b.hifz - a.hifz || normalizeAr(a.name).localeCompare(normalizeAr(b.name), "ar"));
+    .sort((a, b) => b.total - a.total || b.hifz8 - a.hifz8 || normalizeAr(a.name).localeCompare(normalizeAr(b.name), "ar"));
   const top = scored.slice(0, 20), perfect = scored.filter(r => r.total === 20).length;
   return `<div style="display:grid;gap:14px">
   <div class="row-actions"><div><h2>المتفوقون</h2><p class="sub">أعلى ${top.length} مجموع في المسابقة، من كل الأقسام. الترتيب داخل كل قسم لا يتغيّر.</p></div>${printBtn()}</div>
@@ -25,10 +25,10 @@ function topHTML() {
     <div class="kpi"><b>${scored.filter(r => r.total >= 17).length}</b><span>مجموع 17 فأكثر</span></div>
   </div>
   <div class="tbl"><table>
-    <thead><tr><th class="num">#</th><th>التلميذ</th><th>القسم</th><th class="num">الحفظ</th><th class="num">التلاوة</th><th class="num">المجموع /20</th><th>في قسمه</th></tr></thead>
+    <thead><tr><th class="num">#</th><th>التلميذ</th><th>القسم</th>${CRITERIA.map(c => `<th class="num">${c.label} /${c.max}</th>`).join("")}<th class="num">المجموع /20</th><th>في قسمه</th></tr></thead>
     <tbody>${top.length ? top.map((r, n) => `<tr class="clickable" data-go="s${SECTIONS.indexOf(r.section)}">
       <td class="num pend">${n + 1}</td><td><strong>${esc(r.name)}</strong></td><td>${esc(r.section)}</td>
-      <td class="num">${fmt(r.hifz)}</td><td class="num">${fmt(r.tilawa)}</td><td class="num"><strong>${fmt(r.total)}</strong></td>
+      ${CRITERIA.map(c => `<td class="num">${fmt(r[c.k])}</td>`).join("")}<td class="num"><strong>${fmt(r.total)}</strong></td>
       <td><span class="pill p${r.rank <= 3 ? r.rank : 0}">${noteFor(r.rank)}</span></td></tr>`).join("")
       : `<tr><td colspan="7" class="empty">لا توجد علامات بعد.</td></tr>`}</tbody>
   </table></div></div>`;
@@ -41,8 +41,7 @@ function statsHTML() {
   const scored = allRanked().filter(r => r.total !== null);
   const count = per.reduce((a, s) => a + s.count, 0);
   const avg = scored.length ? scored.reduce((a, r) => a + r.total, 0) / scored.length : null;
-  const avgH = scored.length ? scored.reduce((a, r) => a + r.hifz, 0) / scored.length : null;
-  const avgT = scored.length ? scored.reduce((a, r) => a + r.tilawa, 0) / scored.length : null;
+  const avgOf = k => scored.length ? scored.reduce((a, r) => a + r[k], 0) / scored.length : null;
   const bands = BANDS.map(([lo, hi, label]) => ({ label, n: scored.filter(r => r.total >= lo && r.total < hi).length }));
   const bandMax = Math.max(1, ...bands.map(b => b.n));
   const ticks = [0, 5, 10, 15, 20];
@@ -54,12 +53,12 @@ function statsHTML() {
       <span class="hv">${fmt(v)}</span></div>`;
   }).join("");
   return `<div style="display:grid;gap:16px">
-  <div class="row-actions"><div><h2>الإحصائيات</h2><p class="sub">محسوبة من العلامات الكاملة فقط (الحفظ + التلاوة).</p></div>${printBtn()}</div>
+  <div class="row-actions"><div><h2>الإحصائيات</h2><p class="sub">محسوبة من التلاميذ الذين سُجّلت علاماتهم الثلاث (الحفظ + أحكام التجويد + المداومة).</p></div>${printBtn()}</div>
   <div class="kpis">
     <div class="kpi"><b>${count}</b><span>المشاركون</span></div>
     <div class="kpi"><b>${count ? Math.round(scored.length * 100 / count) : 0}%</b><span>اكتمال التنقيط (${scored.length}/${count})</span></div>
     <div class="kpi"><b>${fmt(avg)}<small class="of"> /20</small></b><span>المعدل العام</span></div>
-    <div class="kpi"><b>${fmt(avgH)} · ${fmt(avgT)}</b><span>معدل الحفظ · معدل التلاوة (/10)</span></div>
+    <div class="kpi"><b dir="ltr">${CRITERIA.map(c => fmt(avgOf(c.k))).join(" · ")}</b><span>${CRITERIA.map(c => `${c.label} /${c.max}`).join(" · ")}</span></div>
   </div>
   <section class="panel chart" aria-label="معدل كل قسم من 20">
     <h3>معدل المجموع في كل قسم <span class="pend">(من 20)</span></h3>
@@ -94,8 +93,8 @@ function searchResults() {
   const secs = SECTIONS.map((s, i) => ({ s, i })).filter(x => normalizeAr(x.s).includes(q));
   const tch = (typeof teachers !== "undefined" ? teachers : []).filter(t => normalizeAr(t.name).includes(q) || normalizeAr(t.username).includes(q));
   if (!st.length && !secs.length && !tch.length) return `<p class="empty">لا توجد نتائج لـ «${esc(searchQ)}».</p>`;
-  return `${st.length ? `<h3 class="rh">التلاميذ (${st.length})</h3><div class="tbl"><table><thead><tr><th>التلميذ</th><th>القسم</th><th class="num">الحفظ</th><th class="num">التلاوة</th><th class="num">المجموع</th><th>الترتيب</th></tr></thead><tbody>
-    ${st.map(r => `<tr class="clickable" data-go="s${SECTIONS.indexOf(r.section)}"><td><strong>${esc(r.name)}</strong></td><td>${esc(r.section)}</td><td class="num">${fmt(r.hifz)}</td><td class="num">${fmt(r.tilawa)}</td><td class="num"><strong>${fmt(r.total)}</strong></td>
+  return `${st.length ? `<h3 class="rh">التلاميذ (${st.length})</h3><div class="tbl"><table><thead><tr><th>التلميذ</th><th>القسم</th>${CRITERIA.map(c => `<th class="num">${c.label}</th>`).join("")}<th class="num">المجموع</th><th>الترتيب</th></tr></thead><tbody>
+    ${st.map(r => `<tr class="clickable" data-go="s${SECTIONS.indexOf(r.section)}"><td><strong>${esc(r.name)}</strong></td><td>${esc(r.section)}</td>${CRITERIA.map(c => `<td class="num">${fmt(r[c.k])}</td>`).join("")}<td class="num"><strong>${fmt(r.total)}</strong></td>
       <td>${r.rank ? `<span class="pill p${r.rank <= 3 ? r.rank : 0}">${noteFor(r.rank)} · ${r.rank}</span>` : '<span class="pend">بانتظار العلامات</span>'}</td></tr>`).join("")}</tbody></table></div>` : ""}
   ${secs.length ? `<h3 class="rh">الأقسام</h3><div class="actions">${secs.map(x => `<button class="btn ghost small" data-go="s${x.i}">${esc(x.s)}</button>`).join("")}</div>` : ""}
   ${tch.length ? `<h3 class="rh">المعلمون</h3><div class="tbl"><table><tbody>${tch.map(t => `<tr class="clickable" data-go="s${SECTIONS.indexOf(t.section)}"><td><strong>${esc(t.name)}</strong></td><td>${esc(t.section)}</td><td><span class="state ${t.active ? "on" : ""}">${t.active ? "مفعّل" : "موقوف"}</span></td></tr>`).join("")}</tbody></table></div>` : ""}`;
@@ -138,9 +137,8 @@ function cardHTML(r, editable) {
   <header class="sc-head"><img src="${LOGO}" alt="شعار المدرسة"><div><p class="sc-school">${esc(certSettings.org || "مدرسة الإخلاص القرآنية")}</p><h3>بطاقة تقييم التلميذ</h3><p class="sc-contest">مسابقة القرآن الكريم السنوية</p></div></header>
   <dl class="sc-id"><div><dt>التلميذ</dt><dd>${esc(r.name)}</dd></div><div><dt>القسم</dt><dd>${esc(sec)}</dd></div></dl>
   <table class="sc-marks"><thead><tr><th>المعيار</th><th class="num">العلامة</th></tr></thead><tbody>
-    <tr><td>الحفظ</td><td class="num"><span dir="ltr">${fmt(r.hifz)} / 10</span></td></tr>
-    <tr><td>التلاوة والتجويد</td><td class="num"><span dir="ltr">${fmt(r.tilawa)} / 10</span></td></tr>
-    <tr class="sc-total"><td>المجموع</td><td class="num"><span dir="ltr">${fmt(r.total)} / 20</span></td></tr></tbody></table>
+    ${CRITERIA.map(c => `<tr><td>${c.label}</td><td class="num">${isNum(r[c.k]) ? `<span dir="ltr">${fmt(r[c.k])} / ${c.max}</span>` : '<span class="pend">غير مسجلة</span>'}</td></tr>`).join("")}
+    <tr class="sc-total"><td>المجموع</td><td class="num">${r.total != null ? `<span dir="ltr">${fmt(r.total)} / 20</span>` : '<span class="pend">غير مكتمل</span>'}</td></tr></tbody></table>
   <div class="sc-result">
     <div><span>الترتيب في القسم</span><strong>${r.rank ? `${r.rank} من ${n}` : "—"}</strong>${r.rank ? `<span class="pill p${r.rank <= 3 ? r.rank : 0}">${noteFor(r.rank)}</span>` : ""}</div>
     <div><span>التقدير</span><strong>${app || '<span class="pend">بانتظار العلامات</span>'}</strong></div>

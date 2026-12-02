@@ -99,5 +99,15 @@ no('remark longer than 400 characters rejected',()=>setDoc(doc(db('tA'),'student
 no('remark must be text',()=>setDoc(doc(db('tA'),'students/s1'),st('tA',A,{note:5})));
 no('teacher cannot write a remark in another section',()=>setDoc(doc(db('tA'),'students/s2'),st('tA',B,{note:'x'})));
 ok('admin writes a remark anywhere',()=>setDoc(doc(db('adm'),'students/s2'),st('adm',B,{note:'ممتاز'})));
+// ---- scoring: الحفظ /8 + أحكام التجويد /8 + المداومة /4 ----
+ok('teacher records the three new marks',()=>setDoc(doc(db('tA'),'students/s1'),st('tA',A,{hifz8:7.5,tajweed:8,mudawama:4})));
+ok('a mark may stay unrecorded (null)',()=>setDoc(doc(db('tA'),'students/s1'),st('tA',A,{hifz8:7,tajweed:null,mudawama:3})));
+no('memorization above 8 rejected',()=>setDoc(doc(db('tA'),'students/s1'),st('tA',A,{hifz8:8.5})));
+no('tajweed above 8 rejected',()=>setDoc(doc(db('tA'),'students/s1'),st('tA',A,{tajweed:9})));
+no('mudawama above 4 rejected',()=>setDoc(doc(db('tA'),'students/s1'),st('tA',A,{mudawama:4.5})));
+no('negative mark rejected',()=>setDoc(doc(db('tA'),'students/s1'),st('tA',A,{mudawama:-1})));
+no('text instead of a mark rejected',()=>setDoc(doc(db('tA'),'students/s1'),st('tA',A,{hifz8:'8'})));
+ok('previous-scheme marks (/10) are still accepted and kept',()=>setDoc(doc(db('tA'),'students/s1'),st('tA',A,{hifz:9,tilawa:8,hifz8:7})));
+no('viewer cannot record new marks',()=>setDoc(doc(db('v1'),'students/s1'),st('v1',A,{hifz8:8})));
 no('unknown collection blocked',()=>setDoc(doc(db('adm'),'other/x'),{a:1}));
 test.after(()=>env.cleanup());
